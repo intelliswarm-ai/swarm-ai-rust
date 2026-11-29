@@ -17,7 +17,15 @@ enum Edge<'a> {
     Branches(BTreeMap<String, String>, Router<'a>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodePhase {
+    Before,
+    After,
+}
+type NodeHook<'a> = Box<dyn Fn(&str, &AgentState) -> Result<Update, String> + 'a>;
+
 pub struct SwarmGraph<'a> {
+    hooks: Vec<(NodePhase, NodeHook<'a>)>,
     nodes: BTreeMap<String, Action<'a>>,
     edges: BTreeMap<String, Edge<'a>>,
     schema: Arc<StateSchema>,
@@ -26,10 +34,19 @@ pub struct SwarmGraph<'a> {
 impl<'a> SwarmGraph<'a> {
     pub fn new(schema: StateSchema) -> Self {
         Self {
+            hooks: Vec::new(),
             nodes: BTreeMap::new(),
             edges: BTreeMap::new(),
             schema: Arc::new(schema),
         }
+    }
+    /// Hooks run in registration order. Each update is visible to subsequent hooks and routing.
+    pub fn add_node_hook(
+        &mut self,
+        phase: NodePhase,
+        hook: impl Fn(&str, &AgentState) -> Result<Update, String> + 'a,
+    ) {
+        self.hooks.push((phase, Box::new(hook)));
     }
     pub fn add_node(
         &mut self,
@@ -245,6 +262,26 @@ impl CompiledGraph<'_> {
         Ok(next)
     }
 
+    fn apply_hooks(
+        &self,
+        phase: NodePhase,
+        node: &str,
+        state: &mut AgentState,
+    ) -> Result<(), String> {
+        for (at, hook) in &self.0.hooks {
+            if *at == phase {
+                let update =
+                    hook(node, state).map_err(|e| format!("{phase:?} hook for {node}: {e}"))?;
+                if !update.is_empty() {
+                    *state = state
+                        .updated(update)
+                        .map_err(|e| format!("{phase:?} hook for {node}: {e}"))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn execute(
         &self,
         mut run: GraphRun,
@@ -263,11 +300,13 @@ impl CompiledGraph<'_> {
                 .nodes
                 .get(&next)
                 .ok_or_else(|| format!("missing graph node {next}"))?;
+            self.apply_hooks(NodePhase::Before, &next, &mut run.state)?;
             let update = action(&run.state).map_err(|e| format!("node {next}: {e}"))?;
             run.state = run
                 .state
                 .updated(update)
                 .map_err(|e| format!("node {next}: {e}"))?;
+            self.apply_hooks(NodePhase::After, &next, &mut run.state)?;
             let following = self.route(&next, &run.state)?;
             run.visited.push(next);
             next = following;
