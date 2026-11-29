@@ -25,6 +25,7 @@ pub mod sqlite_memory;
 pub mod state;
 pub mod structured;
 pub mod subagent;
+pub mod task_list;
 pub mod tool_hooks;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
