@@ -8,6 +8,7 @@ pub mod budget;
 pub mod calculator;
 pub mod checkpoint;
 pub mod context;
+pub mod csv_analysis;
 pub mod diagram;
 pub mod dsl;
 pub mod graph;
