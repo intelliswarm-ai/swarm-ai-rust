@@ -13,3 +13,6 @@ serde_yaml_ng = "0.10"
 indexmap = { version = "2", features = ["serde"] }
 log = "0.4"
 schemars = "1"
+rand = "0.9"
+rand_distr = "0.5"
+tempfile = "3"

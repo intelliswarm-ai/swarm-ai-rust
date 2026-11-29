@@ -2,6 +2,7 @@
 
 pub mod iterative;
 
+pub mod bandit;
 pub mod budget;
 pub mod calculator;
 pub mod checkpoint;
