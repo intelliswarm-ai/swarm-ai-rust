@@ -105,6 +105,7 @@ pub struct ModelAgent<'a> {
     pub persistent_memory: Option<(&'a dyn crate::memory::AgentMemory, &'a str)>,
     pub instructions: &'a str,
     pub tools: Vec<&'a dyn Tool>,
+    pub prompt_hooks: Option<&'a crate::governance::PromptHooks<'a>>,
     pub tool_hooks: Vec<&'a dyn crate::tool_hooks::ToolHook>,
     pub max_turns: usize,
     pub temperature: Option<f64>,
@@ -120,6 +121,7 @@ impl<'a> ModelAgent<'a> {
             persistent_memory: None,
             context: crate::context::ModelContext::for_model(model),
             tools: Vec::new(),
+            prompt_hooks: None,
             tool_hooks: Vec::new(),
             max_turns: 8,
             temperature: None,
@@ -195,8 +197,21 @@ impl<'a> ModelAgent<'a> {
     /// Run the tool loop from an existing transcript and return the complete conversation.
     pub fn run_messages(
         &self,
-        messages: Vec<Message>,
+        mut messages: Vec<Message>,
     ) -> Result<(ChatResponse, Vec<Message>), String> {
+        if let Some(hooks) = self.prompt_hooks {
+            use crate::governance::HookResult;
+            for message in messages.iter_mut().filter(|m| m.role == Role::User) {
+                match hooks.dispatch(&message.content) {
+                    HookResult::Proceed => {}
+                    HookResult::Modify { prompt, .. } => message.content = prompt,
+                    HookResult::Block(reason) => return Err(format!("prompt blocked: {reason}")),
+                    HookResult::Ask(question) => {
+                        return Err(format!("user input required: {question}"))
+                    }
+                }
+            }
+        }
         let mut tools = std::collections::HashMap::new();
         let mut definitions = Vec::new();
         for tool in &self.tools {
