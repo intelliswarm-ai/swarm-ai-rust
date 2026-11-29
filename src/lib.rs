@@ -29,6 +29,7 @@ pub mod structured;
 pub mod subagent;
 pub mod task_list;
 pub mod tool_hooks;
+pub mod typed_history;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::time::SystemTime;
