@@ -1,4 +1,5 @@
 //! Anthropic Messages adapter for the synchronous model and tool loop.
+pub mod batches;
 pub mod citations;
 use crate::llm::*;
 use serde::Deserialize;
@@ -119,16 +120,16 @@ struct Response {
 }
 
 impl AnthropicClient {
-    fn post_messages<T: serde::de::DeserializeOwned>(&self, body: Value) -> Result<T, String> {
-        let post = self
-            .http
-            .post(&self.endpoint)
-            .header("anthropic-version", "2023-06-01");
-        let post = if self.bearer {
-            post.header("Authorization", format!("Bearer {}", self.credential))
+    fn authenticated<B>(&self, request: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
+        let request = request.header("anthropic-version", "2023-06-01");
+        if self.bearer {
+            request.header("Authorization", format!("Bearer {}", self.credential))
         } else {
-            post.header("x-api-key", &self.credential)
-        };
+            request.header("x-api-key", &self.credential)
+        }
+    }
+    fn post_messages<T: serde::de::DeserializeOwned>(&self, body: Value) -> Result<T, String> {
+        let post = self.authenticated(self.http.post(&self.endpoint));
         let mut response = post
             .send_json(body)
             .map_err(|e| format!("Anthropic request failed: {e}"))?;
@@ -142,6 +143,12 @@ impl AnthropicClient {
 impl LlmClient for AnthropicClient {
     fn send(&self, request: &ChatRequest) -> Result<ChatResponse, String> {
         let data: Response = self.post_messages(payload(request)?)?;
+        Ok(data.into())
+    }
+}
+
+impl From<Response> for ChatResponse {
+    fn from(data: Response) -> Self {
         let mut text = String::new();
         let mut calls = Vec::new();
         for block in data.content {
@@ -155,7 +162,7 @@ impl LlmClient for AnthropicClient {
                 Block::Other => {}
             }
         }
-        Ok(ChatResponse {
+        ChatResponse {
             model: data.model,
             text,
             tool_calls: calls,
@@ -171,7 +178,7 @@ impl LlmClient for AnthropicClient {
                 Some("refusal") => StopReason::Refusal,
                 _ => StopReason::Unknown,
             },
-        })
+        }
     }
 }
 
