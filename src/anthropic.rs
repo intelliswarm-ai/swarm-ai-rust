@@ -1,4 +1,5 @@
 //! Anthropic Messages adapter for the synchronous model and tool loop.
+pub mod citations;
 use crate::llm::*;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -117,8 +118,8 @@ struct Response {
     stop_reason: Option<String>,
 }
 
-impl LlmClient for AnthropicClient {
-    fn send(&self, request: &ChatRequest) -> Result<ChatResponse, String> {
+impl AnthropicClient {
+    fn post_messages<T: serde::de::DeserializeOwned>(&self, body: Value) -> Result<T, String> {
         let post = self
             .http
             .post(&self.endpoint)
@@ -129,12 +130,18 @@ impl LlmClient for AnthropicClient {
             post.header("x-api-key", &self.credential)
         };
         let mut response = post
-            .send_json(payload(request)?)
+            .send_json(body)
             .map_err(|e| format!("Anthropic request failed: {e}"))?;
-        let data: Response = response
+        response
             .body_mut()
             .read_json()
-            .map_err(|e| format!("invalid Anthropic response: {e}"))?;
+            .map_err(|e| format!("invalid Anthropic response: {e}"))
+    }
+}
+
+impl LlmClient for AnthropicClient {
+    fn send(&self, request: &ChatRequest) -> Result<ChatResponse, String> {
+        let data: Response = self.post_messages(payload(request)?)?;
         let mut text = String::new();
         let mut calls = Vec::new();
         for block in data.content {
