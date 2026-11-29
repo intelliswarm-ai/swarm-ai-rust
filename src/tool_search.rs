@@ -85,7 +85,7 @@ impl ToolCatalog {
 }
 impl Tool for ToolCatalog {
     fn definition(&self) -> ToolDefinition {
-        ToolDefinition{name:"tool_search".into(),description:"Search available tool descriptions by keyword. Returns ranked names and argument summaries; ask the user to enable a discovered tool before invoking it.".into(),parameters:json!({"type":"object","required":["query"],"properties":{"query":{"type":"string"},"maxResults":{"type":"integer","default":5}}})}
+        ToolDefinition{name:"tool_search".into(),description:"Search available tool descriptions by keyword. Returns ranked names and argument summaries; use tool_load when available or ask the user to enable a discovered tool.".into(),parameters:json!({"type":"object","required":["query"],"properties":{"query":{"type":"string"},"maxResults":{"type":"integer","default":5}}})}
     }
     fn invoke(&self, args: &Map<String, Value>) -> Result<String, String> {
         let Some(query) = args
@@ -128,7 +128,7 @@ impl Tool for ToolCatalog {
             out.push('\n');
         }
         out.push_str(
-            "To request loading any of these for the next turn, ask the user to enable them.",
+            "To load a result for the next turn, call tool_load if available or ask the user to enable it.",
         );
         Ok(out)
     }
