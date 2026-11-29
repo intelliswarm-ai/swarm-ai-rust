@@ -20,6 +20,7 @@ pub mod replan;
 pub mod search;
 pub mod state;
 pub mod structured;
+pub mod subagent;
 pub mod tool_hooks;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
