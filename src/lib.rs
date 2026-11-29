@@ -13,6 +13,7 @@ pub mod conversation;
 pub mod csv_analysis;
 pub mod diagram;
 pub mod dsl;
+pub mod evidence;
 pub mod graph;
 pub mod hierarchical;
 pub mod llm;
