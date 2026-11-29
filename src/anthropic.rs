@@ -1,13 +1,14 @@
 //! Anthropic Messages adapter for the synchronous model and tool loop.
 pub mod batches;
 pub mod citations;
+pub mod files;
 use crate::llm::*;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{env, time::Duration};
 
 pub struct AnthropicClient {
-    endpoint: String,
+    api_root: String,
     credential: String,
     bearer: bool,
     http: ureq::Agent,
@@ -16,7 +17,7 @@ pub struct AnthropicClient {
 impl AnthropicClient {
     pub fn new(base_url: &str, api_key: String) -> Self {
         Self {
-            endpoint: format!("{}/v1/messages", base_url.trim_end_matches('/')),
+            api_root: format!("{}/v1", base_url.trim_end_matches('/')),
             credential: api_key,
             bearer: false,
             http: ureq::Agent::config_builder()
@@ -129,7 +130,7 @@ impl AnthropicClient {
         }
     }
     fn post_messages<T: serde::de::DeserializeOwned>(&self, body: Value) -> Result<T, String> {
-        let post = self.authenticated(self.http.post(&self.endpoint));
+        let post = self.authenticated(self.http.post(format!("{}/messages", self.api_root)));
         let mut response = post
             .send_json(body)
             .map_err(|e| format!("Anthropic request failed: {e}"))?;

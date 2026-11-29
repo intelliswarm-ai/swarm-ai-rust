@@ -77,7 +77,7 @@ impl AnthropicClient {
         if !valid_id(id) {
             return Err("invalid batch id".into());
         }
-        Ok(format!("{}/batches/{id}", self.endpoint))
+        Ok(format!("{}/messages/batches/{id}", self.api_root))
     }
     pub fn submit_batch(&self, items: &[(String, ChatRequest)]) -> Result<BatchHandle, String> {
         if items.is_empty() {
@@ -91,12 +91,15 @@ impl AnthropicClient {
             }
             requests.push(json!({"custom_id":id,"params":payload(request)?}));
         }
-        self.authenticated(self.http.post(format!("{}/batches", self.endpoint)))
-            .send_json(json!({"requests":requests}))
-            .map_err(|e| e.to_string())?
-            .body_mut()
-            .read_json()
-            .map_err(|e| e.to_string())
+        self.authenticated(
+            self.http
+                .post(format!("{}/messages/batches", self.api_root)),
+        )
+        .send_json(json!({"requests":requests}))
+        .map_err(|e| e.to_string())?
+        .body_mut()
+        .read_json()
+        .map_err(|e| e.to_string())
     }
     pub fn batch_status(&self, id: &str) -> Result<BatchHandle, String> {
         self.authenticated(self.http.get(self.batch_url(id)?))
