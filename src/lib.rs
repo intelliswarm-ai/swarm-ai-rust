@@ -17,6 +17,7 @@ pub mod mutation;
 pub mod ollama;
 pub mod plan;
 pub mod replan;
+pub mod redis_memory;
 pub mod search;
 pub mod session_index;
 pub mod state;

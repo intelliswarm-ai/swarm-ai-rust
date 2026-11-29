@@ -102,6 +102,7 @@ pub struct ModelAgent<'a> {
     pub model: &'a str,
     pub context: crate::context::ModelContext,
     pub memory: Option<(&'a dyn crate::memory::Memory, &'a str)>,
+    pub persistent_memory: Option<(&'a dyn crate::memory::AgentMemory, &'a str)>,
     pub instructions: &'a str,
     pub tools: Vec<&'a dyn Tool>,
     pub tool_hooks: Vec<&'a dyn crate::tool_hooks::ToolHook>,
@@ -116,6 +117,7 @@ impl<'a> ModelAgent<'a> {
             model,
             instructions,
             memory: None,
+            persistent_memory: None,
             context: crate::context::ModelContext::for_model(model),
             tools: Vec::new(),
             tool_hooks: Vec::new(),
@@ -136,10 +138,15 @@ impl<'a> ModelAgent<'a> {
     ) -> Result<ChatResponse, String> {
         use crate::memory::excerpt;
         let start = std::time::Instant::now();
-        let Some((memory, id)) = self.memory else {
+        use crate::memory::AgentMemory;
+        let (matches, id) = if let Some((backend, id)) = self.persistent_memory {
+            (backend.recall(description, 5)?, id)
+        } else if let Some((memory, id)) = self.memory {
+            (memory.search(description, 5), id)
+        } else {
             return self.chat(self.instructions, prompt);
         };
-        let matches = memory.search(description, 5);
+
         let budget = self.context.memory_chars();
         let response = if matches.is_empty() || budget == 0 {
             self.chat(self.instructions, prompt)?
@@ -163,15 +170,16 @@ impl<'a> ModelAgent<'a> {
         if let Some(task_id) = task_id {
             metadata.insert("taskId".into(), task_id.into());
         }
-        memory.save(
-            Some(id),
-            format!(
-                "Task: {}\nResult: {}",
-                excerpt(description, 200),
-                excerpt(&response.text, 500)
-            ),
-            metadata,
+        let content = format!(
+            "Task: {}\nResult: {}",
+            excerpt(description, 200),
+            excerpt(&response.text, 500)
         );
+        if let Some((memory, _)) = self.persistent_memory {
+            memory.remember(Some(id), content, metadata)?;
+        } else if let Some((memory, _)) = self.memory {
+            memory.remember(Some(id), content, metadata)?;
+        }
         Ok(response)
     }
 

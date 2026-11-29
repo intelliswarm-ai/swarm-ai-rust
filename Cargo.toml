@@ -17,3 +17,4 @@ rand = "0.9"
 rand_distr = "0.5"
 tempfile = "3"
 rusqlite = { version = "0.37", features = ["bundled"] }
+redis = { version = "0.32", default-features = false }

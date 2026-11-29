@@ -29,6 +29,39 @@ pub trait Memory: Sync {
     }
 }
 
+/// Memory operations used by a model agent which can fail on an external store.
+pub trait AgentMemory: Sync {
+    fn history(&self, agent: Option<&str>, limit: usize) -> Result<Vec<MemoryEntry>, String>;
+    fn entry_count(&self) -> Result<usize, String>;
+    fn recall(&self, query: &str, limit: usize) -> Result<Vec<MemoryEntry>, String>;
+    fn remember(
+        &self,
+        agent: Option<&str>,
+        content: String,
+        metadata: Map<String, Value>,
+    ) -> Result<(), String>;
+}
+impl<M: Memory + ?Sized> AgentMemory for M {
+    fn history(&self, agent: Option<&str>, limit: usize) -> Result<Vec<MemoryEntry>, String> {
+        Ok(self.recent(agent, limit))
+    }
+    fn entry_count(&self) -> Result<usize, String> {
+        Ok(self.len())
+    }
+    fn recall(&self, query: &str, limit: usize) -> Result<Vec<MemoryEntry>, String> {
+        Ok(self.search(query, limit))
+    }
+    fn remember(
+        &self,
+        agent: Option<&str>,
+        content: String,
+        metadata: Map<String, Value>,
+    ) -> Result<(), String> {
+        self.save(agent, content, metadata);
+        Ok(())
+    }
+}
+
 pub struct InMemoryMemory {
     entries: RwLock<VecDeque<MemoryEntry>>,
     capacity: NonZeroUsize,
@@ -124,7 +157,7 @@ impl Memory for InMemoryMemory {
     }
 }
 
-fn keywords(query: &str) -> Vec<&str> {
+pub(crate) fn keywords(query: &str) -> Vec<&str> {
     const STOP:&str="the and for are was were with that this then than from into your their them they will would should could have has had been each all any can may must not but you our out use using used task result please make sure when what which where how why about also its it's these those such per";
     let mut words = Vec::new();
     for token in query.split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '.' | '-')) {
