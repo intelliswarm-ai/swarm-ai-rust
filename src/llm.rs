@@ -12,14 +12,14 @@ pub enum Role {
     Tool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ToolCall {
     pub id: String,
     pub name: String,
     pub arguments: Map<String, Value>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
     pub content: String,
@@ -184,6 +184,19 @@ impl<'a> ModelAgent<'a> {
     }
 
     fn chat(&self, instructions: &str, prompt: &str) -> Result<ChatResponse, String> {
+        let mut messages = Vec::new();
+        if !instructions.is_empty() {
+            messages.push(Message::text(Role::System, instructions));
+        }
+        messages.push(Message::text(Role::User, prompt));
+        self.run_messages(messages).map(|(response, _)| response)
+    }
+
+    /// Run the tool loop from an existing transcript and return the complete conversation.
+    pub fn run_messages(
+        &self,
+        messages: Vec<Message>,
+    ) -> Result<(ChatResponse, Vec<Message>), String> {
         let mut tools = std::collections::HashMap::new();
         let mut definitions = Vec::new();
         for tool in &self.tools {
@@ -195,17 +208,11 @@ impl<'a> ModelAgent<'a> {
         }
         let mut request = ChatRequest {
             model: self.model.into(),
-            messages: Vec::new(),
+            messages,
             tools: definitions,
             temperature: self.temperature,
             ..ChatRequest::default()
         };
-        if !instructions.is_empty() {
-            request
-                .messages
-                .push(Message::text(Role::System, instructions));
-        }
-        request.messages.push(Message::text(Role::User, prompt));
         let mut usage = TokenUsage::default();
         for turn in 0..self.max_turns {
             let mut response = self.client.send(&request)?;
@@ -213,7 +220,10 @@ impl<'a> ModelAgent<'a> {
             usage.completion += response.usage.completion;
             if response.tool_calls.is_empty() {
                 response.usage = usage;
-                return Ok(response);
+                request
+                    .messages
+                    .push(Message::text(Role::Assistant, &response.text));
+                return Ok((response, request.messages));
             }
             if turn + 1 == self.max_turns {
                 break;
