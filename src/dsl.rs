@@ -113,6 +113,7 @@ pub struct Workflow {
     shared_memory: crate::memory::InMemoryMemory,
     budget: Option<BudgetPolicy>,
     name: Option<String>,
+    language: Option<String>,
     #[serde(default)]
     process: Process,
     #[serde(default)]
@@ -290,11 +291,15 @@ impl Workflow {
             .agents
             .values()
             .map(|a| {
-                [a.role.as_str(), &a.goal, &a.backstory]
+                let mut instruction = [a.role.as_str(), &a.goal, &a.backstory]
                     .into_iter()
                     .filter(|v| !v.is_empty())
                     .collect::<Vec<_>>()
-                    .join("\n")
+                    .join("\n");
+                if let Some(language) = self.language.as_deref().filter(|s| !s.trim().is_empty()) {
+                    instruction.push_str(&format!("\nWrite your response in {language}."));
+                }
+                instruction
             })
             .collect();
         let mut agents = IndexMap::new();
