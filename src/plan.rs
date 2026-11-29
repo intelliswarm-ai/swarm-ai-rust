@@ -149,10 +149,14 @@ type Listener = Box<dyn FnMut(Option<&PlanEntry>, &PlanEntry) + Send>;
 pub struct PlanChannel {
     plan: EvolvingPlan,
     listeners: Vec<Listener>,
+    replanner: Option<crate::replan::ReplannerLoop>,
 }
 impl PlanChannel {
     pub fn plan(&self) -> &EvolvingPlan {
         &self.plan
+    }
+    pub fn set_replanner(&mut self, replanner: Option<crate::replan::ReplannerLoop>) {
+        self.replanner = replanner;
     }
     pub fn add_listener(
         &mut self,
@@ -168,13 +172,25 @@ impl PlanChannel {
         let mut next = self.plan.clone();
         edit(&mut next)?;
         let previous = std::mem::replace(&mut self.plan, next);
+        let mut events = Vec::new();
         for current in self.plan.entries() {
             let old = previous.by_id(&current.id);
             if old.map(|e| e.status) != Some(current.status) {
+                if self.replanner.is_some() {
+                    events.push((old.cloned(), current.clone()));
+                }
                 for listener in &mut self.listeners {
                     listener(old, current);
                 }
             }
+        }
+        // Detach while applying amendments so the loop never triggers on its own writes.
+        if let Some(mut replanner) = self.replanner.take() {
+            let result = events
+                .into_iter()
+                .try_for_each(|(old, current)| replanner.on_event(self, old.as_ref(), &current));
+            self.replanner = Some(replanner);
+            result?;
         }
         Ok(())
     }

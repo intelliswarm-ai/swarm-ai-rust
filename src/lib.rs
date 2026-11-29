@@ -16,6 +16,7 @@ pub mod memory;
 pub mod mutation;
 pub mod ollama;
 pub mod plan;
+pub mod replan;
 pub mod search;
 pub mod state;
 pub mod structured;
