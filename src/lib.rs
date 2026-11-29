@@ -18,6 +18,7 @@ pub mod ollama;
 pub mod plan;
 pub mod replan;
 pub mod search;
+pub mod session_index;
 pub mod state;
 pub mod structured;
 pub mod subagent;
