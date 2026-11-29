@@ -2,6 +2,7 @@
 
 pub mod iterative;
 
+pub mod anthropic;
 pub mod bandit;
 pub mod budget;
 pub mod calculator;
