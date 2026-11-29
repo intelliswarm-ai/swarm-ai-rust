@@ -24,6 +24,7 @@ pub mod plan;
 pub mod postgres_memory;
 pub mod replan;
 pub mod question;
+pub mod reliability;
 pub mod reminder;
 pub mod redis_memory;
 pub mod search;
