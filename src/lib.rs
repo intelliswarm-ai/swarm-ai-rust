@@ -3,6 +3,7 @@
 pub mod iterative;
 
 pub mod budget;
+pub mod calculator;
 pub mod checkpoint;
 pub mod context;
 pub mod diagram;

@@ -18,14 +18,25 @@ struct Document {
     swarm: Workflow,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "UPPERCASE")]
-enum Process {
+pub enum Process {
     #[default]
     Sequential,
     Parallel,
     Hierarchical,
     Iterative,
+    Composite,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Stage {
+    pub process: Process,
+    pub manager_agent: Option<String>,
+    pub max_iterations: Option<usize>,
+    pub quality_criteria: Option<String>,
+    pub max_parallel_agents: Option<NonZeroUsize>,
 }
 
 #[derive(Deserialize)]
@@ -104,6 +115,8 @@ pub struct Workflow {
     name: Option<String>,
     #[serde(default)]
     process: Process,
+    #[serde(default)]
+    stages: Vec<Stage>,
     manager_agent: Option<String>,
     agents: IndexMap<String, AgentSpec>,
     tasks: IndexMap<String, TaskSpec>,
@@ -111,19 +124,27 @@ pub struct Workflow {
     config: Config,
 }
 
+pub struct StageOutput {
+    pub process: Process,
+    pub output: WorkflowOutput,
+}
+
 pub enum WorkflowOutput {
+    Composite(Vec<StageOutput>),
     Tasks(SwarmOutput),
     Iterative(IterativeOutput),
 }
 impl WorkflowOutput {
     pub fn final_output(&self) -> Option<&Result<String, String>> {
         match self {
+            Self::Composite(stages) => stages.last()?.output.final_output(),
             Self::Tasks(run) => run.final_output(),
             Self::Iterative(run) => run.final_output(),
         }
     }
     pub fn successful(&self) -> bool {
         match self {
+            Self::Composite(stages) => stages.last().is_some_and(|s| s.output.successful()),
             Self::Tasks(run) => run.successful(),
             Self::Iterative(run) => run.successful(),
         }
@@ -157,15 +178,34 @@ impl Workflow {
         if self.agents.is_empty() {
             return Err("at least one agent is required".into());
         }
-        if let Some(manager) = &self.manager_agent {
-            if !self.agents.contains_key(manager) {
-                return Err(format!("unknown managerAgent {manager}"));
+        let top = self.top_stage();
+        let stages = if self.process == Process::Composite {
+            if self.stages.is_empty() {
+                return Err("COMPOSITE requires at least one stage".into());
             }
-        } else if matches!(self.process, Process::Iterative | Process::Hierarchical) {
-            return Err("this process requires managerAgent".into());
-        }
-        if matches!(self.process, Process::Hierarchical) && self.agents.len() < 2 {
-            return Err("hierarchical process requires a worker in addition to the manager".into());
+            self.stages.as_slice()
+        } else {
+            if !self.stages.is_empty() {
+                return Err("stages require process COMPOSITE".into());
+            }
+            std::slice::from_ref(&top)
+        };
+        for (index, stage) in stages.iter().enumerate() {
+            if stage.process == Process::Composite {
+                return Err(format!("stage {index} cannot be COMPOSITE"));
+            }
+            if let Some(manager) = &stage.manager_agent {
+                if !self.agents.contains_key(manager) {
+                    return Err(format!("stage {index}: unknown managerAgent {manager}"));
+                }
+            } else if matches!(stage.process, Process::Hierarchical | Process::Iterative) {
+                return Err(format!("stage {index} requires managerAgent"));
+            }
+            if stage.process == Process::Hierarchical && self.agents.len() < 2 {
+                return Err(
+                    "hierarchical process requires a worker in addition to the manager".into(),
+                );
+            }
         }
         let dependencies = self.dependencies();
         let mut entries = Vec::new();
@@ -174,7 +214,7 @@ impl Workflow {
                 Some(agent) if !self.agents.contains_key(agent) => {
                     return Err(format!("task {id} references unknown agent {agent}"))
                 }
-                None if !matches!(self.process, Process::Hierarchical) => {
+                None if stages.iter().any(|s| s.process != Process::Hierarchical) => {
                     return Err(format!("task {id} requires an agent"))
                 }
                 _ => {}
@@ -215,6 +255,32 @@ impl Workflow {
 
     fn execute(
         &self,
+        client: &dyn LlmClient,
+        default_model: &str,
+        tools: &BTreeMap<String, &dyn Tool>,
+        inputs: &BTreeMap<String, String>,
+    ) -> Result<WorkflowOutput, String> {
+        if self.process != Process::Composite {
+            return self.execute_stage(&self.top_stage(), client, default_model, tools, inputs);
+        }
+        run_composite(&self.stages, inputs, |stage, current| {
+            self.execute_stage(stage, client, default_model, tools, current)
+        })
+    }
+
+    fn top_stage(&self) -> Stage {
+        Stage {
+            process: self.process,
+            manager_agent: self.manager_agent.clone(),
+            max_iterations: self.config.max_iterations,
+            quality_criteria: self.config.quality_criteria.clone(),
+            max_parallel_agents: self.config.max_concurrent_llm_calls,
+        }
+    }
+
+    fn execute_stage(
+        &self,
+        stage: &Stage,
         client: &dyn LlmClient,
         default_model: &str,
         tools: &BTreeMap<String, &dyn Tool>,
@@ -275,7 +341,7 @@ impl Workflow {
         let workers = self
             .agents
             .iter()
-            .filter(|(id, _)| Some(*id) != self.manager_agent.as_ref())
+            .filter(|(id, _)| Some(*id) != stage.manager_agent.as_ref())
             .map(|(id, a)| Worker {
                 id,
                 role: &a.role,
@@ -342,10 +408,9 @@ impl Workflow {
                 agent: &task_agents[i],
             })
             .collect();
-        if matches!(self.process, Process::Parallel) {
-            let concurrency = self
-                .config
-                .max_concurrent_llm_calls
+        if matches!(stage.process, Process::Parallel) {
+            let concurrency = stage
+                .max_parallel_agents
                 .unwrap_or(NonZeroUsize::new(2).unwrap());
             return run_parallel(name, &parallel, inputs, concurrency)
                 .map(WorkflowOutput::Tasks)
@@ -360,8 +425,8 @@ impl Workflow {
                 agent: t.agent as &dyn Agent,
             })
             .collect();
-        if matches!(self.process, Process::Hierarchical) {
-            let manager = self
+        if matches!(stage.process, Process::Hierarchical) {
+            let manager = stage
                 .manager_agent
                 .as_ref()
                 .and_then(|id| agents.get(id.as_str()))
@@ -374,15 +439,15 @@ impl Workflow {
             return run_hierarchical(name, manager, &workers, &delegated, inputs)
                 .map(WorkflowOutput::Tasks);
         }
-        if matches!(self.process, Process::Iterative) {
-            let manager = self
+        if matches!(stage.process, Process::Iterative) {
+            let manager = stage
                 .manager_agent
                 .as_ref()
                 .ok_or("ITERATIVE requires managerAgent")?;
             let mut process =
                 IterativeProcess::new(agents.get(manager.as_str()).ok_or("unknown managerAgent")?);
-            process.max_iterations = self.config.max_iterations.unwrap_or(3);
-            process.quality_criteria = self.config.quality_criteria.as_deref().unwrap_or("");
+            process.max_iterations = stage.max_iterations.unwrap_or(3);
+            process.quality_criteria = stage.quality_criteria.as_deref().unwrap_or("");
             return process
                 .run(name, &tasks, inputs)
                 .map(WorkflowOutput::Iterative)
@@ -392,6 +457,40 @@ impl Workflow {
             .map(WorkflowOutput::Tasks)
             .map_err(|e| e.to_string())
     }
+}
+
+/// Executes stages in declaration order against independent copies of the caller's inputs.
+/// Each stage can refer to its predecessor's final text via `{__priorStageOutput}`.
+pub fn run_composite(
+    stages: &[Stage],
+    inputs: &BTreeMap<String, String>,
+    mut execute: impl FnMut(&Stage, &BTreeMap<String, String>) -> Result<WorkflowOutput, String>,
+) -> Result<WorkflowOutput, String> {
+    if stages.is_empty() {
+        return Err("COMPOSITE requires at least one stage".into());
+    }
+    if stages.iter().any(|s| s.process == Process::Composite) {
+        return Err("nested COMPOSITE stages are unsupported".into());
+    }
+    let mut current = inputs.clone();
+    let mut results = Vec::with_capacity(stages.len());
+    for (index, stage) in stages.iter().enumerate() {
+        let output = execute(stage, &current)
+            .map_err(|e| format!("stage {index} ({:?}): {e}", stage.process))?;
+        match output.final_output() {
+            Some(Ok(text)) => {
+                current.insert("__priorStageOutput".into(), text.clone());
+            }
+            _ => {
+                current.remove("__priorStageOutput");
+            }
+        }
+        results.push(StageOutput {
+            process: stage.process,
+            output,
+        });
+    }
+    Ok(WorkflowOutput::Composite(results))
 }
 
 fn interpolate(value: &mut Value, variables: &BTreeMap<String, String>) -> Result<(), String> {

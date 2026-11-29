@@ -176,3 +176,59 @@ fn memory_enabled_yaml_reuses_history_within_loaded_workflow() {
     assert_eq!(history[0].metadata["taskId"], "a");
     assert!(client.0.lock().unwrap()[2].contains("Relevant memories from previous executions"));
 }
+
+#[test]
+fn composite_reruns_tasks_and_exposes_each_stage_and_last_worker_result() {
+    let yaml = r#"swarm:
+  process: COMPOSITE
+  stages:
+    - {process: PARALLEL}
+    - {process: HIERARCHICAL, managerAgent: boss}
+    - {process: ITERATIVE, managerAgent: critic, maxIterations: 1, qualityCriteria: "Include citations"}
+  agents:
+    author: {role: Author}
+    boss: {role: Boss}
+    critic: {role: Reviewer}
+  tasks:
+    edit: {agent: author, description: "Draft from {__priorStageOutput}"}
+"#;
+    let workflow = Workflow::parse(yaml, &Default::default()).unwrap();
+    let inputs = [("__priorStageOutput".into(), "seed".into())].into();
+    let client = Client::default();
+    let run = workflow
+        .run(&client, "test", &Default::default(), &inputs)
+        .unwrap();
+    assert!(run.successful());
+    let WorkflowOutput::Composite(stages) = run else {
+        panic!("missing stage results")
+    };
+    assert_eq!(stages.len(), 3);
+    assert_eq!(
+        stages[0].output.final_output().unwrap().as_deref(),
+        Ok("Draft from seed")
+    );
+    let history = client.0.lock().unwrap();
+    assert_eq!(history.len(), 6);
+    assert!(history[2].contains("Draft from Draft from seed"));
+    assert!(history[4].contains(stages[1].output.final_output().unwrap().as_ref().unwrap()));
+    assert!(history[5].contains("Include citations"));
+    assert_eq!(inputs["__priorStageOutput"], "seed");
+}
+#[test]
+fn composite_validates_all_stages_before_any_model_call() {
+    for stages in [
+        "[]",
+        "[{process: COMPOSITE}]",
+        "[{process: SEQUENTIAL}, {process: ITERATIVE}]",
+        "[{process: HIERARCHICAL, managerAgent: unknown}]",
+    ] {
+        let yaml = SOURCE.replace(
+            "process: SEQUENTIAL",
+            &format!("process: COMPOSITE\n  stages: {stages}"),
+        );
+        assert!(
+            Workflow::parse(&yaml, &Default::default()).is_err(),
+            "{stages}"
+        );
+    }
+}

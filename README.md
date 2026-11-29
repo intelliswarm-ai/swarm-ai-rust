@@ -95,3 +95,9 @@ Use `task.with_output_type::<T>()`, pass its `as_task()` view to the runner,
 and call `read` on the matching task output. The prompt includes the derived
 schema and the raw response remains available if decoding fails. For direct
 model calls, `run_typed::<T>()` returns both the response and its decode result.
+
+YAML workflows with `process: COMPOSITE` rerun the declared tasks in each
+listed stage. Use `{__priorStageOutput}` to read the preceding stage's final
+text. A stage can select its manager, concurrency and review criteria.
+`WorkflowOutput::Composite` retains each stage's output and reports the final
+stage's status. The workflow budget spans all stages.
