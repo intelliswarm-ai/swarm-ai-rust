@@ -13,6 +13,7 @@ pub mod graph;
 pub mod hierarchical;
 pub mod llm;
 pub mod memory;
+pub mod mutation;
 pub mod ollama;
 pub mod plan;
 pub mod search;
