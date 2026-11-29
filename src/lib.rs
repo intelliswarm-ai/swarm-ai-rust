@@ -26,6 +26,7 @@ pub mod search;
 pub mod session_index;
 pub mod signal;
 pub mod signal_checkpoint;
+pub mod slash;
 pub mod sqlite_memory;
 pub mod state;
 pub mod structured;
