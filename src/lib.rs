@@ -14,6 +14,7 @@ pub mod hierarchical;
 pub mod llm;
 pub mod memory;
 pub mod ollama;
+pub mod plan;
 pub mod search;
 pub mod state;
 pub mod structured;
