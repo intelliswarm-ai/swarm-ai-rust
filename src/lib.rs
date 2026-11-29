@@ -20,6 +20,7 @@ pub mod replan;
 pub mod redis_memory;
 pub mod search;
 pub mod session_index;
+pub mod sqlite_memory;
 pub mod state;
 pub mod structured;
 pub mod subagent;
