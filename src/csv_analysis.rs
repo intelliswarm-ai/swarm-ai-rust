@@ -1,4 +1,5 @@
-//! Load a delimited dataset once and expose its statistics to model-backed agents.
+//! Load a tabular dataset once and expose its statistics to model-backed agents.
+mod records;
 use crate::llm::{Tool, ToolDefinition};
 use csv::{ReaderBuilder, StringRecord, Trim};
 use serde_json::{json, Map, Value};
@@ -19,20 +20,24 @@ pub struct CsvAnalysis {
 impl CsvAnalysis {
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self, String> {
         let path = path.as_ref();
-        let delimiter = if path
-            .extension()
-            .and_then(|x| x.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("tsv"))
-        {
-            b'\t'
-        } else {
-            b','
-        };
         let mut bytes = Vec::new();
         File::open(path)
             .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes))
             .map_err(|e| format!("{}: {e}", path.display()))?;
-        Self::parse(&bytes, delimiter)
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err("dataset exceeds 20 MiB".into());
+        }
+        let extension = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        match extension.as_str() {
+            "json" => records::json(&bytes),
+            "xml" => records::xml(&bytes),
+            "tsv" => Self::parse(&bytes, b'\t'),
+            _ => Self::parse(&bytes, b','),
+        }
     }
 
     pub fn parse(bytes: &[u8], delimiter: u8) -> Result<Self, String> {
