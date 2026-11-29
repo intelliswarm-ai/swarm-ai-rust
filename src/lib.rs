@@ -16,6 +16,7 @@ pub mod memory;
 pub mod mutation;
 pub mod ollama;
 pub mod plan;
+pub mod postgres_memory;
 pub mod replan;
 pub mod redis_memory;
 pub mod search;
