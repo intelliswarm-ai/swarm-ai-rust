@@ -7,6 +7,7 @@ use crate::{
     llm::{LlmClient, ModelAgent, Tool},
     run_parallel, run_sequential, Agent, ParallelTask, SwarmOutput, Task,
 };
+mod graph;
 use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_yaml_ng::Value;
@@ -120,7 +121,11 @@ pub struct Workflow {
     stages: Vec<Stage>,
     manager_agent: Option<String>,
     agents: IndexMap<String, AgentSpec>,
+    #[serde(default)]
     tasks: IndexMap<String, TaskSpec>,
+    graph: Option<graph::GraphSpec>,
+    #[serde(default)]
+    state: graph::StateSpec,
     #[serde(default)]
     config: Config,
 }
@@ -178,6 +183,18 @@ impl Workflow {
     fn validate(&self) -> Result<(), String> {
         if self.agents.is_empty() {
             return Err("at least one agent is required".into());
+        }
+        if let Some(graph) = &self.graph {
+            if !self.tasks.is_empty()
+                || self.process != Process::Sequential
+                || !self.stages.is_empty()
+            {
+                return Err("graph workflows cannot also specify tasks or process stages".into());
+            }
+            return graph.validate(self);
+        }
+        if self.tasks.is_empty() {
+            return Err("workflow requires tasks or a graph".into());
         }
         let top = self.top_stage();
         let stages = if self.process == Process::Composite {
@@ -324,6 +341,9 @@ impl Workflow {
                 );
             }
             agents.insert(id.as_str(), agent);
+        }
+        if let Some(graph) = &self.graph {
+            return graph.run(self, &agents, inputs).map(WorkflowOutput::Tasks);
         }
         let descriptions: Vec<_> = self
             .tasks

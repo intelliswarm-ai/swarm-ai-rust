@@ -64,6 +64,14 @@ impl<'a> SwarmGraph<'a> {
         branches: [(&str, &str); N],
         route: impl Fn(&AgentState) -> Result<String, String> + 'a,
     ) -> Result<(), String> {
+        self.add_branch_routes(from, branches, route)
+    }
+    pub fn add_branch_routes<'b>(
+        &mut self,
+        from: &str,
+        branches: impl IntoIterator<Item = (&'b str, &'b str)>,
+        route: impl Fn(&AgentState) -> Result<String, String> + 'a,
+    ) -> Result<(), String> {
         let mut targets = BTreeMap::new();
         for (label, to) in branches {
             if targets.insert(label.into(), to.into()).is_some() {

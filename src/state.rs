@@ -23,6 +23,10 @@ impl Channel {
         }
     }
 
+    pub fn with_default(mut self, value: Value) -> Self {
+        self.default = Some(value);
+        self
+    }
     pub fn replace(default: Option<Value>) -> Self {
         Self::with_reducer(default, |_, new| Ok(new))
     }
